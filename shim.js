@@ -1,19 +1,12 @@
-/* Penghubung Google Sheets (Apps Script)
-   Charging Material - Bug Fix V1.2
-*/
+/* Penghubung ke Google Sheets (Apps Script).
+   Production Management System V2.0 */
+
 (function () {
   const API = window.API_URL;
   const ADMIN_PAGE = window.IS_ADMIN_PAGE === true;
 
-  let rows = [];
-  let cfg;
-  let cs = [];
-  let ds = [];
-  let started = false;
-  let pin = '';
-  let pending = 0;
-  let wseq = 0;
-  let pulling = false;
+  let pending = 0, revision = 0, pulling = false;
+  let rows = [], cfg, cs = [], ds = [], started = false, pin = '';
 
   try {
     pin = localStorage.getItem('pin') || '';
@@ -41,65 +34,47 @@
     data: () => cfg
   });
 
-  const same = (a, b) =>
-    JSON.stringify(a) === JSON.stringify(b);
-
-  function fireRows() {
-    cs.forEach(f => {
-      try {
-        f(snap());
-      } catch (e) {
-        console.error(e);
-      }
-    });
-  }
-
-  function fireConfig() {
-    ds.forEach(f => {
-      try {
-        f(cfgSnap());
-      } catch (e) {
-        console.error(e);
-      }
-    });
-  }
+  const fire = () => {
+    cs.forEach(f => f(snap()));
+    ds.forEach(f => f(cfgSnap()));
+  };
 
   async function pull() {
-    if (pending > 0 || pulling) return;
+    if (pending || pulling) return;
 
     pulling = true;
-    const my = wseq;
+    const version = revision;
 
     try {
-      const r = await fetch(API, {
-        cache: 'no-store'
-      }).then(r => r.json());
+      const r = await fetch(API).then(r => r.json());
 
-      if (pending > 0 || my !== wseq) return;
+      if (!r.ok || pending || version !== revision) return;
 
-      if (!Array.isArray(r.rows)) {
-        throw new Error('Data server tidak valid');
-      }
-
-      const nextRows = r.rows;
+      const nextRows = r.rows || [];
 
       const nextCfg =
         r.config && Object.keys(r.config).length
           ? r.config
           : undefined;
 
-      const rowsChanged = !same(rows, nextRows);
-      const cfgChanged = !same(cfg, nextCfg);
+      const rowsChanged =
+        JSON.stringify(rows) !== JSON.stringify(nextRows);
+
+      const cfgChanged =
+        JSON.stringify(cfg) !== JSON.stringify(nextCfg);
 
       rows = nextRows;
       cfg = nextCfg;
 
-      // Refresh hanya jika data berubah.
-      if (rowsChanged) fireRows();
-      if (cfgChanged) fireConfig();
+      if (rowsChanged) {
+        cs.forEach(f => f(snap()));
+      }
+
+      if (cfgChanged) {
+        ds.forEach(f => f(cfgSnap()));
+      }
 
     } catch (e) {
-      console.error('Sinkronisasi gagal:', e);
     } finally {
       pulling = false;
     }
@@ -112,128 +87,105 @@
     pull();
 
     setInterval(() => {
-      if (!document.hidden && pending === 0) {
-        pull();
-      }
+      if (!document.hidden) pull();
     }, 5000);
   }
 
-  async function write(b, applyLocal) {
-    pending++;
-    wseq++;
+  async function write(b) {
+    const r = await post(Object.assign({ pin }, b));
 
-    let r;
-
-    try {
-      r = await post(Object.assign({ pin }, b));
-
-      if (!r || !r.ok) {
-        throw new Error(
-          r?.error || 'Gagal menyimpan'
-        );
-      }
-
-      // Update lokal setelah server berhasil menyimpan.
-      if (applyLocal) applyLocal();
-
-    } catch (e) {
-      console.error('Penyimpanan gagal:', e);
-      throw e;
-
-    } finally {
-      pending--;
-      wseq++;
-
-      if (pending === 0) {
-        pull();
-      }
+    if (!r.ok) {
+      pull();
+      throw new Error(r.error || 'Gagal menyimpan');
     }
   }
 
-  // Antrean penyimpanan untuk mencegah benturan.
-  let queue = Promise.resolve();
-
-  function enqueue(fn) {
-    const task = queue.then(fn);
-    queue = task.catch(() => {});
-    return task;
-  }
+  const local = fn => {
+    fn();
+    fire();
+  };
 
   const DB = {
     collection: () => ({
       doc: id => ({
 
-        set: d => enqueue(() =>
-          write({
+        set: async d => {
+          local(() => {
+            rows = rows
+              .filter(x => x.id !== id)
+              .concat({ id, ...d });
+          });
+
+          await write({
             action: 'set',
             id,
             data: d
-          }, () => {
-            rows = rows
-              .filter(x => x.id !== id)
-              .concat({ ...d, id });
+          });
+        },
 
-            fireRows();
-          })
-        ),
+        update: async d => {
+          local(() => {
+            rows = rows.map(x =>
+              x.id === id
+                ? { ...x, ...d }
+                : x
+            );
+          });
 
-        update: d => enqueue(() =>
-          write({
+          await write({
             action: 'update',
             id,
             data: d
-          }, () => {
-            rows = rows.map(x =>
-              x.id === id
-                ? { ...x, ...d, id }
-                : x
-            );
+          });
+        },
 
-            fireRows();
-          })
-        ),
+        delete: async () => {
+          local(() => {
+            rows = rows.filter(x => x.id !== id);
+          });
 
-        delete: () => enqueue(() =>
-          write({
+          await write({
             action: 'delete',
             id
-          }, () => {
-            rows = rows.filter(x => x.id !== id);
-            fireRows();
-          })
-        )
+          });
+        }
       }),
 
       onSnapshot: fn => {
         cs.push(fn);
         start();
         fn(snap());
-
-        return () => {
-          cs = cs.filter(f => f !== fn);
-        };
+        return () => {};
       }
     }),
 
     doc: () => ({
-      set: d => enqueue(() =>
-        write({
-          action: 'config',
-          data: d
-        }, () => {
-          cfg = d;
-          fireConfig();
-        })
-      ),
+      set: async d => {
+        pending++;
+        revision++;
+
+        try {
+          await write({
+            action: 'config',
+            data: d
+          });
+
+          cfg = JSON.parse(JSON.stringify(d));
+
+          ds.forEach(f => f(cfgSnap()));
+
+        } finally {
+          pending--;
+          revision++;
+          pull();
+        }
+      },
 
       onSnapshot: fn => {
         ds.push(fn);
         start();
         fn(cfgSnap());
-
-        return () => {
-          ds = ds.filter(f => f !== fn);
-        };
+        return () => {};
       }
     })
   };
@@ -242,6 +194,7 @@
     if (!ADMIN_PAGE) return false;
 
     for (let i = 0; i < 3; i++) {
+
       if (!pin) {
         pin = prompt('Masukkan PIN admin:') || '';
 
@@ -291,18 +244,13 @@
         ? {
             save: async ({ filename, data }) => {
               const a = document.createElement('a');
-              const url = URL.createObjectURL(data);
 
-              a.href = url;
+              a.href = URL.createObjectURL(data);
               a.download = filename;
 
               document.body.appendChild(a);
               a.click();
               a.remove();
-
-              setTimeout(() => {
-                URL.revokeObjectURL(url);
-              }, 1000);
             }
           }
         : null
