@@ -111,7 +111,7 @@ function rOp(){
   $('ht').textContent='Charging Material';$('hs').textContent='Input Operator · '+dmy(tday());
   if(!O.tungku||!cfg.tungku.includes(O.tungku)){O.tungku=cfg.tungku[0];O.crew=null}
   if(!O.crew)O.crew=getCrew(O.tungku);
-  if(!O.jenis)O.jenis=cfg.jenis[0]||'';
+  if(!cfg.jenis.includes(O.jenis))O.jenis=cfg.jenis[0]||'';
   const em=emps(O.tungku),l=rows.filter(r=>r.tgl===tday()&&r.shift===O.shift&&r.tungku===O.tungku).sort((a,b)=>a.ts-b.ts);
   const tot=l.reduce((a,r)=>a+r.kg,0);
   $('app').innerHTML=
@@ -140,6 +140,7 @@ async function opAct(a,v){
   else if(a==='save'){
     if(!col)note=['Database belum tersambung.','er'];
     else if(!O.crew.length)note=['Pilih minimal satu karyawan yang bertugas.','er'];
+    else if(!O.jenis)note=['Pilih jenis material dulu.','er'];
     else if(!O.kg)note=['Isi berat material dulu.','er'];
     else{const ts=Date.now(),r={tgl:tday(),shift:O.shift,tungku:O.tungku,crew:O.crew,jenis:O.jenis,kg:O.kg,wm:tnow(),ket:O.ket,ts,pcs:0,ikg:0,suhu:0,wi:''};
       try{await col.doc('c'+ts).set(r);O.kg=0;O.ket='';note=['Tersimpan jam '+r.wm+'.','ok']}catch(e){note=['Gagal menyimpan: '+(e.message||e.code),'er']}}}
@@ -186,10 +187,10 @@ async function boAct(a,v,k){
     try{const d=await claude.use('downloads');await d.save({filename:'charging-'+tday()+'.csv',data:new Blob(['\ufeff'+c.join('\n')],{type:'text/csv'})})}catch(e){}return}
   if(a==='del'){if(B.sure!==v){B.sure=v;note=['Ketuk Hapus sekali lagi untuk konfirmasi.','er'];return render()}try{await col.doc(v).delete()}catch(e){}B.sure=null;return}
   if(a==='nt'){B.nt=B.nt.includes(v)?B.nt.filter(x=>x!==v):B.nt.concat(v);return render()}
-  if(a==='ak'){const n=$('nk').value.trim();if(!n){note=['Isi nama.','er'];return render()}cfg.karyawan=cfg.karyawan.concat({nama:n,tungku:B.nt});B.nt=[];return saveCfg()}
+  if(a==='ak'){const n=$('nk').value.trim();if(!n){note=['Isi nama.','er'];return render()}cfg.karyawan=cfg.karyawan.concat({nama:n,tungku:B.nt});B.nt=[];delete masterDraft.nk;return saveCfg()}
   if(a==='dk'){cfg.karyawan=cfg.karyawan.filter((_,i)=>i!==+v);return saveCfg()}
   if(a==='tk'){const e=cfg.karyawan[+v],t=e.tungku||[];e.tungku=t.includes(k)?t.filter(x=>x!==k):t.concat(k);return saveCfg()}
-  if(a==='al'){const n=$('in-'+k).value.trim();if(n&&!cfg[k].includes(n))cfg[k]=cfg[k].concat(n);return saveCfg()}
+  if(a==='al'){const n=$('in-'+k).value.trim();if(n&&!cfg[k].includes(n)){cfg[k]=cfg[k].concat(n);delete masterDraft['in-'+k];return saveCfg()}return render()}
   if(a==='dl'){cfg[k]=cfg[k].filter((_,i)=>i!==+v);return saveCfg()}
 }
 
@@ -226,7 +227,18 @@ function rpt(){
 }
 
 /* ---------- WIRING ---------- */
-function render(){route()==='bo'?rBo():rOp()}
+const masterDraft = {};
+function render(){
+  const active=document.activeElement;
+  const id=active && active.id;
+  const start=active && active.selectionStart, end=active && active.selectionEnd;
+  route()==='bo'?rBo():rOp();
+  if(route()==='bo' && B.tab==='mst'){
+    for(const key of Object.keys(masterDraft)){const el=$(key);if(el)el.value=masterDraft[key];}
+    const el=id && $(id);if(el && Object.prototype.hasOwnProperty.call(masterDraft,id)){el.focus();if(start!=null)el.setSelectionRange(start,end);}
+  }
+}
+$('app').addEventListener('input',e=>{if(e.target.id==='nk'||e.target.id.startsWith('in-'))masterDraft[e.target.id]=e.target.value;});
 $('app').onclick=e=>{const b=e.target.closest('[data-a]');if(!b)return;const d=b.dataset;(route()==='bo'?boAct:opAct)(d.a,d.v,d.k)};
 $('app').onchange=e=>{const f=e.target.dataset.f;if(f){B[f]=e.target.value;render()}};
 window.addEventListener('hashchange',render);
