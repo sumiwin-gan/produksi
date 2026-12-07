@@ -1,7 +1,10 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-<meta charset="utf-8"><meta name="theme-color" content="#ffffff">
+<meta charset="utf-8"><meta name="theme-color" content="#1f4e9c">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="swm-icon-192.png">
+<link rel="apple-touch-icon" href="swm-icon-192.png">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Charging - Operator</title>
 <style>
@@ -242,5 +245,6 @@ render();
   render();
 })();
 </script>
+<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js')}</script>
 </body>
 </html>
