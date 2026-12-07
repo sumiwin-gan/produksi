@@ -81,7 +81,7 @@ const fmt=n=>(Math.round((+n||0)*10)/10).toLocaleString('id-ID');
 const tnow=()=>new Date().toTimeString().slice(0,5);
 const tday=()=>{const d=new Date();d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
 const dmy=d=>d.split('-').reverse().join('/');
-const DEF={tungku:['Regenerative 1','6','7','8'],jenis:['AISI 110'],ket:['Awalan','Lanjutan','Tambahan'],karyawan:[]};
+const DEF={tungku:['Regenerative 1','6','7','8'],jenis:["CHIP EDICO", "CHIP KKP", "ALSI 11-W", "ALSI 7W", "ALSI 7 D", "ALSI 11 D SWM", "DROSS CHN", "A356 CHN", "REMEL AC8A", "AC2B CHN", "ADC12 CHN", "KONTAM", "INGOT AC8A", "PLAT PRESS", "RETURAN", "VELG", "IG LEMBEK", "IG BM IMPORT", "INGOT HD2 NG VISUAL", "SCRAP GATE CHN", "SILIKON", "TEMBAGA", "MGR", "FLUX mrm 240m1/giant", "FLUX 601/100 BH/MgRemover"],produk:["ADC12", "HD2", "ALSI 11-W", "ALSI 7W", "ALSI 7 D", "ALSI 11 D SWM", "ALSI20", "A356", "AC8A"],ket:['Awalan','Lanjutan','Tambahan'],karyawan:[]};
 let cfg={...DEF},rows=[],cfgDoc=null,col=null,admin=false,note=null,dbOk=null;
 const hr=new Date().getHours();
 const O={shift:hr>=7&&hr<15?'1':hr>=15&&hr<23?'2':'3',tungku:'',crew:null,jenis:'',kg:0,ket:''};
@@ -173,7 +173,7 @@ function rBo(){
     h+='<div class="card"><h2>Karyawan &amp; tungku (ketuk tungku untuk atur)</h2>'+
      (cfg.karyawan.map((k,i)=>'<div class="it"><div class="t"><span>'+esc(k.nama)+'</span><button class="s d" data-a="dk" data-v="'+i+'">Hapus</button></div><div class="chips" style="margin-top:6px">'+cfg.tungku.map(t=>'<button class="c'+((k.tungku||[]).includes(t)?' on':'')+'" style="padding:6px 10px;min-height:0;font-size:14px" data-a="tk" data-v="'+i+'" data-k="'+esc(t)+'">'+esc(t)+'</button>').join('')+'</div></div>').join('')||'<p class="mut">Belum ada karyawan.</p>')+
      '<div class="it"><label>Karyawan baru</label><input id="nk" placeholder="Nama"><div class="chips" style="margin:8px 0">'+cfg.tungku.map(t=>'<button class="c'+(B.nt.includes(t)?' on':'')+'" style="padding:6px 10px;min-height:0;font-size:14px" data-a="nt" data-v="'+esc(t)+'">'+esc(t)+'</button>').join('')+'</div><button class="s" data-a="ak">Tambah karyawan</button></div></div>'+
-     listEd('jenis','Jenis material')+listEd('ket','Keterangan')+listEd('tungku','Daftar tungku');
+     listEd('produk','Master produk')+listEd('jenis','Jenis material')+listEd('ket','Keterangan')+listEd('tungku','Daftar tungku');
   }
   $('app').innerHTML=(note?'<div class="msg '+note[1]+'">'+esc(note[0])+'</div>':'')+h;
 }
@@ -228,11 +228,26 @@ function rpt(){
 
 /* ---------- WIRING ---------- */
 const masterDraft = {};
+let production=[];
+const PF={"remahIn": "Remahan input", "kuras": "Kurasan input", "lelehIn": "Lelehan input", "sludgeIn": "Sludge Layyer input", "dross": "Dross sebelum MRM", "lelehDross": "Lelehan Dross MRM", "sludgeOut": "Sludge Layyer output", "remahOut": "Remahan output", "abu": "Abu", "fe": "FE (kg, asumsi)", "output": "Output (kg)", "gasAwal": "Gas awal (m\u00b3)", "gasAkhir": "Gas akhir (m\u00b3)", "suhuRuang": "Suhu ruang dapur (\u00b0C)", "suhuCair": "Suhu cairan dapur (\u00b0C)"};
+let draft={tgl:tday(),shift:'1',tungku:'',produk:'',lot:'',crew:[],mat:{},ket:'',mulai:'',selesai:''};
+const n=v=>Number(v)||0;
+function calc(d){const material=Object.values(d.mat||{}).reduce((a,b)=>a+n(b),0),catatan=['remahIn','kuras','lelehIn','sludgeIn'].reduce((a,k)=>a+n(d[k]),0),input=material+catatan,output=n(d.output),gas=d.gasAwal!==''&&d.gasAkhir!==''&&d.gasAwal!=null&&d.gasAkhir!=null&&n(d.gasAkhir)>=n(d.gasAwal)?n(d.gasAkhir)-n(d.gasAwal):null;let menit=null;if(d.mulai&&d.selesai){const m=t=>t.split(':').reduce((a,b)=>a*60+n(b),0);menit=(m(d.selesai)-m(d.mulai)+1440)%1440;}return {material,catatan,input,output,gas,menit,recovery:input?output/input*100:null,recDross:n(d.dross)?n(d.lelehDross)/n(d.dross)*100:null,gasTon:output&&gas!==null?gas/output*1000:null};}
+function prodPanel(){if(route()==='bo'){let l=production.filter(r=>(!B.f1||r.tgl>=B.f1)&&(!B.f2||r.tgl<=B.f2)&&(!B.f3||r.tungku===B.f3)&&(!B.f4||r.shift===B.f4));return '<div class="card"><h2>Laporan produksi V2 (sesuai filter tanggal)</h2><button class="s" id="prodCsv">Export CSV Excel</button><div class="tw">'+tb([['Tanggal'],['Shift'],['Tungku'],['Lot'],['Produk'],['Input'],['Output'],['Recovery %'],['Gas m³']],l.map(r=>{const c=calc(r.extra||{});return '<tr>'+[r.tgl,r.shift,r.tungku,r.extra?.lot,r.extra?.produk,c.input,c.output,c.recovery==null?'–':fmt(c.recovery),c.gas??'–'].map(v=>'<td>'+esc(v)+'</td>').join('')+'</tr>'}).join(''))+'</div></div>';}
+const inp=(k,label,type='text')=>'<label>'+esc(label)+'</label><input data-prod="'+k+'" type="'+type+'" '+(type==='number'?'min="0" step="any"':'')+' value="'+esc(draft[k]??'')+'">';
+const sel=(k,label,arr)=>'<label>'+label+'</label><select data-prod="'+k+'"><option value="">Pilih</option>'+opt(arr,draft[k])+'</select>';
+return '<div class="card"><h2>Produksi per lot — V2</h2>'+inp('tgl','Tanggal','date')+sel('shift','Shift',['1','2','3'])+sel('tungku','Tungku',cfg.tungku)+sel('produk','Produk dibuat',cfg.produk)+inp('lot','Nomor lot')+'<label>Karyawan</label><div class="chips">'+emps(draft.tungku).map(e=>'<label><input type="checkbox" data-crew="'+esc(e.nama)+'" '+(draft.crew.includes(e.nama)?'checked':'')+'>'+esc(e.nama)+'</label>').join('')+'</div><h2>Bahan baku (kg)</h2>'+cfg.jenis.map((m,i)=>'<label>'+esc(m)+'</label><input type="number" min="0" step="any" data-mat="'+esc(m)+'" value="'+esc(draft.mat[m]??'')+'">').join('')+'<h2>Catatan input, output & proses</h2>'+Object.entries(PF).map(([k,v])=>inp(k,v,'number')).join('')+inp('mulai','Jam mulai','time')+inp('selesai','Jam selesai','time')+inp('ket','Keterangan')+'<p id="prodCalc"></p><button class="p" id="prodSave">Simpan lot produksi</button></div>';}
+function prodSummary(){const el=$('prodCalc');if(el){const c=calc(draft);el.textContent='Material '+fmt(c.material)+' kg | Catatan '+fmt(c.catatan)+' kg | Input '+fmt(c.input)+' kg | Recovery '+(c.recovery==null?'–':fmt(c.recovery)+'%')+' | Dross '+(c.recDross==null?'–':fmt(c.recDross)+'%')+' | Gas '+(c.gas??'–')+' m³ | Gas/ton '+(c.gasTon==null?'–':fmt(c.gasTon))+' | Menit '+(c.menit??'–');}}
+$('app').addEventListener('input',e=>{const t=e.target;if(t.dataset.prod)draft[t.dataset.prod]=t.value;if(t.dataset.mat)draft.mat[t.dataset.mat]=t.value;if(t.dataset.crew)draft.crew=t.checked?[...new Set([...draft.crew,t.dataset.crew])]:draft.crew.filter(x=>x!==t.dataset.crew);prodSummary();});
+$('app').addEventListener('change',e=>{if(e.target.dataset.prod==='tungku'){draft.crew=[];render();}});
+let savingProd=false;
+$('app').addEventListener('click',async e=>{if(e.target.id==='prodSave'){if(savingProd)return;const d=JSON.parse(JSON.stringify(draft));if(!col||!d.tgl||!d.shift||!d.tungku||!d.produk||!d.lot||!d.crew.length||!calc(d).input)return alert('Lengkapi identitas lot, karyawan dan input.');if([...Object.values(d.mat),...Object.keys(PF).map(k=>d[k])].some(v=>v!=null&&v!==''&&(!Number.isFinite(Number(v))||Number(v)<0)))return alert('Angka tidak valid');savingProd=true;e.target.disabled=true;try{await col.doc('prod-'+Date.now()+'-'+Math.random().toString(36).slice(2)).set({kind:'production',tgl:d.tgl,shift:d.shift,tungku:d.tungku,crew:d.crew,ts:Date.now(),extra:d});alert('Lot tersimpan');}catch(err){alert(err.message)}finally{savingProd=false;render();}}if(e.target.id==='prodCsv'){const l=production.filter(r=>(!B.f1||r.tgl>=B.f1)&&(!B.f2||r.tgl<=B.f2)&&(!B.f3||r.tungku===B.f3)&&(!B.f4||r.shift===B.f4));const mats=[...new Set([...cfg.jenis,...l.flatMap(r=>Object.keys(r.extra?.mat||{}))])];const a=[['Tanggal','Shift','Tungku','Lot','Produk','Karyawan',...mats,...Object.values(PF),'Jam mulai','Jam selesai','Keterangan','Total material','Total catatan','Total input','Recovery %','Recovery Dross %','Gas m3','Gas/ton','Menit'],...l.map(r=>{const d=r.extra||{},c=calc(d);return [r.tgl,r.shift,r.tungku,d.lot,d.produk,(r.crew||[]).join('; '),...mats.map(k=>d.mat?.[k]??''),...Object.keys(PF).map(k=>d[k]??''),d.mulai,d.selesai,d.ket,c.material,c.catatan,c.input,c.recovery,c.recDross,c.gas,c.gasTon,c.menit]})];const csv=a.map(row=>row.map(v=>'"'+String(v??'').replace(/^[=+@-]/,"'$&").replace(/"/g,'""')+'"').join(',')).join('\r\n');const url=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv'}));const link=document.createElement('a');link.href=url;link.download='produksi-v2.csv';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}});
+
 function render(){
   const active=document.activeElement;
   const id=active && active.id;
   const start=active && active.selectionStart, end=active && active.selectionEnd;
-  route()==='bo'?rBo():rOp();
+  route()==='bo'?rBo():rOp();if(route()==='op'||B.tab==='lap'){$('app').insertAdjacentHTML('beforeend',prodPanel());prodSummary();}
   if(route()==='bo' && B.tab==='mst'){
     for(const key of Object.keys(masterDraft)){const el=$(key);if(el)el.value=masterDraft[key];}
     const el=id && $(id);if(el && Object.prototype.hasOwnProperty.call(masterDraft,id)){el.focus();if(start!=null)el.setSelectionRange(start,end);}
@@ -248,8 +263,8 @@ render();
     const u=await claude.use('user');admin=u?((await u.canEdit())||(await u.isOwner())):false;
     const db=await claude.use('db');dbOk=!!db;
     if(db){col=db.collection('charging');cfgDoc=db.doc('master/config');
-      cfgDoc.onSnapshot(s=>{const d=s.data();cfg={...DEF,...(d||{})};render()});
-      col.onSnapshot(s=>{const all=s.docs.map(d=>({id:d.id,...d.data()}));rows=all.filter(r=>r.kind!=='sisa');sisa={};all.filter(r=>r.kind==='sisa').forEach(r=>sisa[r.key]=r.v);render()});}
+      cfgDoc.onSnapshot(s=>{const d=s.data();cfg={...DEF,...(d||{})};if(!d?.materialV2){cfg.jenis=[...new Set([...DEF.jenis,...cfg.jenis])];cfg.materialV2=true;}render()});
+      col.onSnapshot(s=>{const all=s.docs.map(d=>({id:d.id,...d.data()}));production=all.filter(r=>r.kind==='production');rows=all.filter(r=>r.kind!=='sisa'&&r.kind!=='production');sisa={};all.filter(r=>r.kind==='sisa').forEach(r=>sisa[r.key]=r.v);render()});}
   }catch(e){dbOk=false}
   render();
 })();
