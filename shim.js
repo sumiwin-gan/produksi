@@ -8,9 +8,13 @@
   const snap = () => ({ docs: rows.map(d => ({ id: d.id, data: () => { const { id, ...x } = d; return x; } })) });
   const cfgSnap = () => ({ data: () => cfg });
   const fire = () => { cs.forEach(f => f(snap())); ds.forEach(f => f(cfgSnap())); };
+  let pending = 0, wseq = 0; // penyimpanan yang sedang berjalan & penanda urutan
   async function pull() {
+    if (pending > 0) return; // jangan ambil data saat ada simpan berjalan (cegah data lama menimpa)
+    const my = wseq;
     try {
       const r = await fetch(API).then(r => r.json());
+      if (pending > 0 || my !== wseq) return; // hasil ini basi: ada perubahan sejak diminta
       rows = r.rows || [];
       cfg = r.config && Object.keys(r.config).length ? r.config : undefined;
       fire();
@@ -21,8 +25,13 @@
     setInterval(() => { if (!document.hidden) pull(); }, 5000);
   }
   async function write(b) {
-    const r = await post(Object.assign({ pin }, b));
-    if (!r.ok) { pull(); throw new Error(r.error || 'Gagal menyimpan'); }
+    pending++; wseq++;
+    let r;
+    try { r = await post(Object.assign({ pin }, b)); }
+    catch (e) { r = { ok: false, error: 'Koneksi gagal' }; }
+    finally { pending--; wseq++; }
+    pull(); // sinkron ulang setelah simpan (berhasil atau gagal)
+    if (!r.ok) throw new Error(r.error || 'Gagal menyimpan');
   }
   const local = fn => { fn(); fire(); };
   const DB = {
